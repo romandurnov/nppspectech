@@ -78,6 +78,10 @@ function dash(value: string | null | undefined) {
   return value?.trim() ? value : "—";
 }
 
+function formatWarehouseNumber(count: number) {
+  return `Т-${String(count + 1).padStart(3, "0")}`;
+}
+
 const emptyForm = {
   diameter_mm: "",
   wall_thickness_mm: "",
@@ -106,6 +110,24 @@ export default function SkladPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
+  const [nextWarehouseNumber, setNextWarehouseNumber] = useState("");
+  const [nextNumberLoading, setNextNumberLoading] = useState(false);
+
+  const loadNextWarehouseNumber = useCallback(async () => {
+    setNextNumberLoading(true);
+
+    const { count, error: countError } = await supabase
+      .from("tubes")
+      .select("*", { count: "exact", head: true });
+
+    if (countError) {
+      setNextWarehouseNumber("");
+    } else {
+      setNextWarehouseNumber(formatWarehouseNumber(count ?? 0));
+    }
+
+    setNextNumberLoading(false);
+  }, []);
 
   const loadTubes = useCallback(async () => {
     setLoading(true);
@@ -132,6 +154,12 @@ export default function SkladPage() {
     loadTubes();
   }, [loadTubes]);
 
+  useEffect(() => {
+    if (tab === "prihod") {
+      loadNextWarehouseNumber();
+    }
+  }, [tab, loadNextWarehouseNumber]);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
@@ -148,17 +176,13 @@ export default function SkladPage() {
       return;
     }
 
-    const { count, error: countError } = await supabase
-      .from("tubes")
-      .select("*", { count: "exact", head: true });
-
-    if (countError) {
+    if (!nextWarehouseNumber) {
       setFormError("Не удалось получить складской номер");
       setSubmitting(false);
       return;
     }
 
-    const warehouseNumber = `ТР-${String((count ?? 0) + 1).padStart(4, "0")}`;
+    const warehouseNumber = nextWarehouseNumber;
     const weight = calcWeightKg(diameter, wall, length);
 
     const { error: insertError } = await supabase.from("tubes").insert({
@@ -193,11 +217,13 @@ export default function SkladPage() {
     setForm(emptyForm);
     setFormSuccess(`Труба ${warehouseNumber} добавлена на склад`);
     await loadTubes();
-    setTab("ostatki");
+    await loadNextWarehouseNumber();
   }
 
   const inputClass =
     "w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#1D9E75] focus:outline-none focus:ring-1 focus:ring-[#1D9E75]";
+  const readOnlyClass =
+    "w-full rounded-lg border border-zinc-800 bg-zinc-800/50 px-3 py-2 text-sm text-zinc-400 cursor-not-allowed";
   const labelClass = "mb-1 block text-sm text-zinc-400";
 
   return (
@@ -375,6 +401,18 @@ export default function SkladPage() {
               className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6"
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label className={labelClass}>Складской номер (авто)</label>
+                  <input
+                    type="text"
+                    readOnly
+                    className={readOnlyClass}
+                    value={
+                      nextNumberLoading ? "Загрузка..." : nextWarehouseNumber
+                    }
+                  />
+                </div>
+
                 <div>
                   <label className={labelClass}>Диаметр трубы, мм</label>
                   <input
