@@ -22,6 +22,8 @@ type Tube = {
   batch_number: string | null;
   manufacturer_tube_number: string | null;
   strength_class: string | null;
+  manufacturer_id: string | null;
+  manufacturer_name: string | null;
 };
 
 type Manufacturer = {
@@ -157,16 +159,36 @@ export default function SkladPage() {
 
     const { data, error: fetchError } = await supabase
       .from("tubes")
-      .select(
-        "id, warehouse_number, diameter_mm, wall_thickness_mm, steel_grade, melt_number, certificate_number, original_length_mm, current_length_mm, weight_kg, status, ntd, batch_number, manufacturer_tube_number, strength_class",
-      )
+      .select(`
+        id, warehouse_number, diameter_mm, wall_thickness_mm,
+        steel_grade, melt_number, certificate_number,
+        original_length_mm, current_length_mm, weight_kg,
+        status, ntd, batch_number, manufacturer_tube_number,
+        strength_class, manufacturer_id,
+        manufacturers(name)
+      `)
       .order("warehouse_number");
 
     if (fetchError) {
       setError(fetchError.message);
       setTubes([]);
     } else {
-      setTubes((data as Tube[]) ?? []);
+      setTubes(
+        ((data ?? []) as Array<{
+          manufacturers?: { name?: string } | { name?: string }[] | null;
+          [key: string]: unknown;
+        }>).map((t) => {
+          const mfr = t.manufacturers;
+          const manufacturer_name = Array.isArray(mfr)
+            ? mfr[0]?.name ?? null
+            : mfr?.name ?? null;
+
+          return {
+            ...t,
+            manufacturer_name,
+          };
+        }) as Tube[],
+      );
     }
 
     setLoading(false);
@@ -205,7 +227,8 @@ export default function SkladPage() {
         (tube.manufacturer_tube_number?.toLowerCase().includes(q) ?? false) ||
         (tube.melt_number?.toLowerCase().includes(q) ?? false) ||
         (tube.certificate_number?.toLowerCase().includes(q) ?? false) ||
-        (tube.batch_number?.toLowerCase().includes(q) ?? false)
+        (tube.batch_number?.toLowerCase().includes(q) ?? false) ||
+        (tube.ntd?.toLowerCase().includes(q) ?? false)
       );
     });
   }, [tubes, search, statusFilter]);
@@ -453,6 +476,8 @@ export default function SkladPage() {
                         <th className="px-4 py-3 font-medium">
                           Класс прочности
                         </th>
+                        <th className="px-4 py-3 font-medium">Производитель</th>
+                        <th className="px-4 py-3 font-medium">НТД</th>
                         <th className="px-4 py-3 font-medium">
                           № трубы (завод)
                         </th>
@@ -493,6 +518,12 @@ export default function SkladPage() {
                             </td>
                             <td className="px-4 py-3">
                               {dash(tube.strength_class)}
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.manufacturer_name ?? "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.ntd ?? "—"}
                             </td>
                             <td className="px-4 py-3">
                               {dash(tube.manufacturer_tube_number)}
