@@ -1,0 +1,513 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
+
+type TubeStatus = "available" | "reserved" | "issued" | "remainder" | "scrap";
+
+type Tube = {
+  id: string;
+  warehouse_number: string;
+  diameter_mm: number;
+  wall_thickness_mm: number;
+  steel_grade: string;
+  melt_number: string | null;
+  certificate_number: string | null;
+  original_length_mm: number;
+  current_length_mm: number;
+  weight_kg: number | null;
+  status: TubeStatus;
+  zone: string | null;
+};
+
+const STEEL_GRADES = [
+  "10Г2Б",
+  "10Г2Б-ХЛ",
+  "К52",
+  "К55",
+  "К56",
+  "09Г2С",
+] as const;
+
+const STATUS_CONFIG: Record<
+  TubeStatus,
+  { label: string; className: string }
+> = {
+  available: {
+    label: "В наличии",
+    className: "bg-[#1D9E75]/20 text-[#1D9E75] ring-1 ring-[#1D9E75]/40",
+  },
+  reserved: {
+    label: "Зарезервировано",
+    className: "bg-yellow-500/20 text-yellow-400 ring-1 ring-yellow-500/40",
+  },
+  issued: {
+    label: "Выдано",
+    className: "bg-zinc-500/20 text-zinc-400 ring-1 ring-zinc-500/40",
+  },
+  remainder: {
+    label: "Остаток",
+    className: "bg-blue-500/20 text-blue-400 ring-1 ring-blue-500/40",
+  },
+  scrap: {
+    label: "Лом",
+    className: "bg-red-500/20 text-red-400 ring-1 ring-red-500/40",
+  },
+};
+
+function calcWeightKg(
+  diameterMm: number,
+  wallMm: number,
+  lengthMm: number,
+): number {
+  return (
+    0.02466 * wallMm * (diameterMm - wallMm) * (lengthMm / 1000)
+  );
+}
+
+function formatSize(diameter: number, wall: number) {
+  return `${diameter}×${wall}`;
+}
+
+const emptyForm = {
+  warehouse_number: "",
+  diameter_mm: "",
+  wall_thickness_mm: "",
+  steel_grade: STEEL_GRADES[0],
+  melt_number: "",
+  certificate_number: "",
+  certificate_date: "",
+  length_mm: "",
+  supplier: "",
+  invoice_number: "",
+  note: "",
+};
+
+const supabase = createClient();
+
+export default function SkladPage() {
+  const [tab, setTab] = useState<"ostatki" | "prihod">("ostatki");
+  const [tubes, setTubes] = useState<Tube[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
+
+  const loadTubes = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    const { data, error: fetchError } = await supabase
+      .from("tubes")
+      .select(
+        "id, warehouse_number, diameter_mm, wall_thickness_mm, steel_grade, melt_number, certificate_number, original_length_mm, current_length_mm, weight_kg, status, zone",
+      )
+      .order("warehouse_number");
+
+    if (fetchError) {
+      setError(fetchError.message);
+      setTubes([]);
+    } else {
+      setTubes((data as Tube[]) ?? []);
+    }
+
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadTubes();
+  }, [loadTubes]);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setFormError(null);
+    setFormSuccess(null);
+    setSubmitting(true);
+
+    const diameter = Number(form.diameter_mm);
+    const wall = Number(form.wall_thickness_mm);
+    const length = Number(form.length_mm);
+
+    if (!form.warehouse_number.trim()) {
+      setFormError("Укажите складской номер");
+      setSubmitting(false);
+      return;
+    }
+
+    if (!diameter || !wall || !length) {
+      setFormError("Укажите диаметр, толщину стенки и длину");
+      setSubmitting(false);
+      return;
+    }
+
+    const weight = calcWeightKg(diameter, wall, length);
+
+    const { error: insertError } = await supabase.from("tubes").insert({
+      warehouse_number: form.warehouse_number.trim(),
+      diameter_mm: diameter,
+      wall_thickness_mm: wall,
+      steel_grade: form.steel_grade,
+      melt_number: form.melt_number.trim() || null,
+      certificate_number: form.certificate_number.trim() || null,
+      certificate_date: form.certificate_date || null,
+      original_length_mm: length,
+      current_length_mm: length,
+      weight_kg: weight,
+      status: "available",
+      zone: null,
+      supplier: form.supplier.trim() || null,
+      invoice_number: form.invoice_number.trim() || null,
+      note: form.note.trim() || null,
+    });
+
+    setSubmitting(false);
+
+    if (insertError) {
+      setFormError(insertError.message);
+      return;
+    }
+
+    setForm(emptyForm);
+    setFormSuccess("Труба добавлена на склад");
+    await loadTubes();
+    setTab("ostatki");
+  }
+
+  const inputClass =
+    "w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-2 text-sm text-white placeholder:text-zinc-500 focus:border-[#1D9E75] focus:outline-none focus:ring-1 focus:ring-[#1D9E75]";
+  const labelClass = "mb-1 block text-sm text-zinc-400";
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[#0f1117] text-zinc-200">
+      <header className="border-b border-zinc-800 px-6 py-6 sm:px-10">
+        <div className="mx-auto max-w-7xl">
+          <Link
+            href="/"
+            className="mb-3 inline-flex items-center gap-1 text-sm text-zinc-500 transition-colors hover:text-[#1D9E75]"
+          >
+            ← На главную
+          </Link>
+          <div className="flex items-center gap-4">
+            <div
+              className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#1D9E75]/15 text-xl ring-1 ring-[#1D9E75]/30"
+              aria-hidden
+            >
+              📦
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold text-white">Склад</h1>
+              <p className="text-sm text-zinc-400">
+                Управление трубами на складе
+              </p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 px-6 py-6 sm:px-10">
+        <div className="mx-auto max-w-7xl">
+          <div className="mb-6 flex gap-2">
+            <button
+              type="button"
+              onClick={() => setTab("ostatki")}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "ostatki"
+                  ? "bg-[#1D9E75] text-white"
+                  : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white"
+              }`}
+            >
+              Остатки
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab("prihod")}
+              className={`rounded-lg px-4 py-2 text-sm font-medium transition-colors ${
+                tab === "prihod"
+                  ? "bg-[#1D9E75] text-white"
+                  : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700 hover:text-white"
+              }`}
+            >
+              Приход
+            </button>
+          </div>
+
+          {tab === "ostatki" && (
+            <div className="rounded-2xl border border-zinc-800 bg-zinc-900/50">
+              {loading && (
+                <p className="p-6 text-sm text-zinc-500">Загрузка...</p>
+              )}
+
+              {error && (
+                <div className="p-6">
+                  <p className="text-sm text-red-400">
+                    Ошибка загрузки: {error}
+                  </p>
+                  <p className="mt-2 text-xs text-zinc-500">
+                    Убедитесь, что таблица tubes создана в Supabase (см.
+                    supabase/tubes.sql)
+                  </p>
+                </div>
+              )}
+
+              {!loading && !error && tubes.length === 0 && (
+                <p className="p-6 text-sm text-zinc-500">
+                  На складе нет труб. Добавьте приход на вкладке «Приход».
+                </p>
+              )}
+
+              {!loading && !error && tubes.length > 0 && (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-zinc-800 text-zinc-400">
+                        <th className="px-4 py-3 font-medium">Складской №</th>
+                        <th className="px-4 py-3 font-medium">
+                          Диаметр×стенка
+                        </th>
+                        <th className="px-4 py-3 font-medium">Марка стали</th>
+                        <th className="px-4 py-3 font-medium">Плавка</th>
+                        <th className="px-4 py-3 font-medium">Сертификат</th>
+                        <th className="px-4 py-3 font-medium">
+                          Исходная длина мм
+                        </th>
+                        <th className="px-4 py-3 font-medium">
+                          Текущая длина мм
+                        </th>
+                        <th className="px-4 py-3 font-medium">Вес кг</th>
+                        <th className="px-4 py-3 font-medium">Статус</th>
+                        <th className="px-4 py-3 font-medium">Зона</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {tubes.map((tube) => {
+                        const status =
+                          STATUS_CONFIG[tube.status] ??
+                          STATUS_CONFIG.available;
+
+                        return (
+                          <tr
+                            key={tube.id}
+                            className="border-b border-zinc-800/60 hover:bg-zinc-800/30"
+                          >
+                            <td className="px-4 py-3 font-medium text-white">
+                              {tube.warehouse_number}
+                            </td>
+                            <td className="px-4 py-3">
+                              {formatSize(
+                                tube.diameter_mm,
+                                tube.wall_thickness_mm,
+                              )}
+                            </td>
+                            <td className="px-4 py-3">{tube.steel_grade}</td>
+                            <td className="px-4 py-3">
+                              {tube.melt_number ?? "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.certificate_number ?? "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.original_length_mm}
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.current_length_mm}
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.weight_kg != null
+                                ? tube.weight_kg.toFixed(2)
+                                : "—"}
+                            </td>
+                            <td className="px-4 py-3">
+                              <span
+                                className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${status.className}`}
+                              >
+                                {status.label}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              {tube.zone ?? "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "prihod" && (
+            <form
+              onSubmit={handleSubmit}
+              className="rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6"
+            >
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label className={labelClass}>Складской номер</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.warehouse_number}
+                    onChange={(e) =>
+                      setForm({ ...form, warehouse_number: e.target.value })
+                    }
+                    placeholder="ТР-001"
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Диаметр трубы, мм</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    className={inputClass}
+                    value={form.diameter_mm}
+                    onChange={(e) =>
+                      setForm({ ...form, diameter_mm: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Толщина стенки, мм</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    className={inputClass}
+                    value={form.wall_thickness_mm}
+                    onChange={(e) =>
+                      setForm({ ...form, wall_thickness_mm: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Марка стали</label>
+                  <select
+                    className={inputClass}
+                    value={form.steel_grade}
+                    onChange={(e) =>
+                      setForm({ ...form, steel_grade: e.target.value })
+                    }
+                  >
+                    {STEEL_GRADES.map((grade) => (
+                      <option key={grade} value={grade}>
+                        {grade}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={labelClass}>Номер плавки</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.melt_number}
+                    onChange={(e) =>
+                      setForm({ ...form, melt_number: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Номер сертификата</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.certificate_number}
+                    onChange={(e) =>
+                      setForm({ ...form, certificate_number: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Дата сертификата</label>
+                  <input
+                    type="date"
+                    className={inputClass}
+                    value={form.certificate_date}
+                    onChange={(e) =>
+                      setForm({ ...form, certificate_date: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Длина трубы, мм</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    className={inputClass}
+                    value={form.length_mm}
+                    onChange={(e) =>
+                      setForm({ ...form, length_mm: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Поставщик</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.supplier}
+                    onChange={(e) =>
+                      setForm({ ...form, supplier: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Номер накладной</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.invoice_number}
+                    onChange={(e) =>
+                      setForm({ ...form, invoice_number: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className={labelClass}>Примечание</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.note}
+                    onChange={(e) =>
+                      setForm({ ...form, note: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              {formError && (
+                <p className="mt-4 text-sm text-red-400">{formError}</p>
+              )}
+              {formSuccess && (
+                <p className="mt-4 text-sm text-[#1D9E75]">{formSuccess}</p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="mt-6 rounded-lg bg-[#1D9E75] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1a8a66] disabled:opacity-50"
+              >
+                {submitting ? "Добавление..." : "Добавить на склад"}
+              </button>
+            </form>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
