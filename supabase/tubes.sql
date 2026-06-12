@@ -35,7 +35,8 @@ ALTER TABLE tubes
   ADD COLUMN IF NOT EXISTS ntd TEXT,
   ADD COLUMN IF NOT EXISTS batch_number TEXT,
   ADD COLUMN IF NOT EXISTS manufacturer_tube_number TEXT,
-  ADD COLUMN IF NOT EXISTS strength_class TEXT;
+  ADD COLUMN IF NOT EXISTS strength_class TEXT,
+  ADD COLUMN IF NOT EXISTS manufacturer_id UUID REFERENCES manufacturers(id);
 
 CREATE SEQUENCE IF NOT EXISTS tubes_warehouse_seq START 1;
 

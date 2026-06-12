@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type TubeStatus = "available" | "reserved" | "issued" | "remainder" | "scrap";
@@ -22,6 +22,21 @@ type Tube = {
   batch_number: string | null;
   manufacturer_tube_number: string | null;
   strength_class: string | null;
+};
+
+type Manufacturer = {
+  id: string;
+  name: string;
+  city: string | null;
+  group_name: string | null;
+};
+
+type NtdDocument = {
+  id: string;
+  document_number: string;
+  document_type: string;
+  description: string | null;
+  manufacturer_id: string | null;
 };
 
 const STEEL_GRADES = ["", "10Г2Б", "10Г2Б-ХЛ", "09Г2С", "17Г1С", "17Г1С-У"];
@@ -88,6 +103,8 @@ const emptyForm = {
   steel_grade: "",
   strength_class: "",
   ntd: "",
+  manufacturer_id: "",
+  ntd_id: "",
   batch_number: "",
   manufacturer_tube_number: "",
   melt_number: "",
@@ -112,6 +129,11 @@ export default function SkladPage() {
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [nextWarehouseNumber, setNextWarehouseNumber] = useState("");
   const [nextNumberLoading, setNextNumberLoading] = useState(false);
+  const [manufacturers, setManufacturers] = useState<Manufacturer[]>([]);
+  const [ntdDocuments, setNtdDocuments] = useState<NtdDocument[]>([]);
+  const [filteredNtd, setFilteredNtd] = useState<NtdDocument[]>([]);
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
 
   const loadNextWarehouseNumber = useCallback(async () => {
     setNextNumberLoading(true);
@@ -150,15 +172,80 @@ export default function SkladPage() {
     setLoading(false);
   }, []);
 
+  const loadDictionaries = useCallback(async () => {
+    const [{ data: mfrs }, { data: ntds }] = await Promise.all([
+      supabase
+        .from("manufacturers")
+        .select("id, name, city, group_name")
+        .order("name"),
+      supabase
+        .from("ntd_documents")
+        .select("id, document_number, document_type, description, manufacturer_id")
+        .order("document_number"),
+    ]);
+    setManufacturers(mfrs ?? []);
+    setNtdDocuments(ntds ?? []);
+    setFilteredNtd(ntds ?? []);
+  }, []);
+
+  const filteredTubes = useMemo(() => {
+    const q = search.trim().toLowerCase();
+
+    return tubes.filter((tube) => {
+      if (statusFilter && tube.status !== statusFilter) {
+        return false;
+      }
+
+      if (!q) {
+        return true;
+      }
+
+      return (
+        tube.warehouse_number.toLowerCase().includes(q) ||
+        (tube.manufacturer_tube_number?.toLowerCase().includes(q) ?? false) ||
+        (tube.melt_number?.toLowerCase().includes(q) ?? false) ||
+        (tube.certificate_number?.toLowerCase().includes(q) ?? false) ||
+        (tube.batch_number?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [tubes, search, statusFilter]);
+
   useEffect(() => {
     loadTubes();
   }, [loadTubes]);
+
+  useEffect(() => {
+    loadDictionaries();
+  }, [loadDictionaries]);
 
   useEffect(() => {
     if (tab === "prihod") {
       loadNextWarehouseNumber();
     }
   }, [tab, loadNextWarehouseNumber]);
+
+  function handleManufacturerChange(manufacturerId: string) {
+    setForm({ ...form, manufacturer_id: manufacturerId, ntd_id: "", ntd: "" });
+    if (!manufacturerId) {
+      setFilteredNtd(ntdDocuments);
+    } else {
+      setFilteredNtd(
+        ntdDocuments.filter(
+          (n) =>
+            n.manufacturer_id === manufacturerId || n.manufacturer_id === null,
+        ),
+      );
+    }
+  }
+
+  function handleNtdChange(ntdId: string) {
+    const selected = ntdDocuments.find((n) => n.id === ntdId);
+    setForm({
+      ...form,
+      ntd_id: ntdId,
+      ntd: selected ? selected.document_number : "",
+    });
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -205,6 +292,7 @@ export default function SkladPage() {
       batch_number: form.batch_number.trim() || null,
       manufacturer_tube_number: form.manufacturer_tube_number.trim() || null,
       strength_class: form.strength_class.trim() || null,
+      manufacturer_id: form.manufacturer_id || null,
     });
 
     setSubmitting(false);
@@ -305,6 +393,54 @@ export default function SkladPage() {
               )}
 
               {!loading && !error && tubes.length > 0 && (
+                <>
+                  <div className="flex flex-col gap-3 border-b border-zinc-800 p-4 sm:flex-row sm:items-end">
+                    <div className="flex-1">
+                      <label className={labelClass}>Поиск</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Складской №, заводской №, плавка, сертификат, партия..."
+                      />
+                    </div>
+                    <div className="sm:w-48">
+                      <label className={labelClass}>Статус</label>
+                      <select
+                        className={inputClass}
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                      >
+                        <option value="">Все статусы</option>
+                        {(Object.keys(STATUS_CONFIG) as TubeStatus[]).map(
+                          (status) => (
+                            <option key={status} value={status}>
+                              {STATUS_CONFIG[status].label}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch("");
+                        setStatusFilter("");
+                      }}
+                      className="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-400 transition-colors hover:border-zinc-600 hover:text-white"
+                    >
+                      Сбросить
+                    </button>
+                  </div>
+
+                  {filteredTubes.length === 0 && (
+                    <p className="p-6 text-sm text-zinc-500">
+                      Ничего не найдено. Измените параметры поиска или фильтра.
+                    </p>
+                  )}
+
+                  {filteredTubes.length > 0 && (
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-sm">
                     <thead>
@@ -333,7 +469,7 @@ export default function SkladPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {tubes.map((tube) => {
+                      {filteredTubes.map((tube) => {
                         const status =
                           STATUS_CONFIG[tube.status] ??
                           STATUS_CONFIG.available;
@@ -391,6 +527,8 @@ export default function SkladPage() {
                     </tbody>
                   </table>
                 </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -493,16 +631,36 @@ export default function SkladPage() {
                 </div>
 
                 <div>
-                  <label className={labelClass}>НТД на трубу</label>
-                  <input
-                    type="text"
+                  <label className={labelClass}>Производитель</label>
+                  <select
                     className={inputClass}
-                    value={form.ntd}
-                    onChange={(e) =>
-                      setForm({ ...form, ntd: e.target.value })
-                    }
-                    placeholder="ТУ 1469-008-..."
-                  />
+                    value={form.manufacturer_id}
+                    onChange={(e) => handleManufacturerChange(e.target.value)}
+                  >
+                    <option value="">— не указан —</option>
+                    {manufacturers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                        {m.city ? ` (${m.city})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={labelClass}>НТД на трубу</label>
+                  <select
+                    className={inputClass}
+                    value={form.ntd_id}
+                    onChange={(e) => handleNtdChange(e.target.value)}
+                  >
+                    <option value="">— не указан —</option>
+                    {filteredNtd.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        {n.document_number} — {n.description}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
