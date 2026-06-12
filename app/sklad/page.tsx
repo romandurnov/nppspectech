@@ -11,28 +11,30 @@ type Tube = {
   warehouse_number: string;
   diameter_mm: number;
   wall_thickness_mm: number;
-  steel_grade: string;
+  steel_grade: string | null;
   melt_number: string | null;
   certificate_number: string | null;
   original_length_mm: number;
   current_length_mm: number;
   weight_kg: number | null;
   status: TubeStatus;
-  zone: string | null;
   ntd: string | null;
   batch_number: string | null;
   manufacturer_tube_number: string | null;
   strength_class: string | null;
 };
 
-const STEEL_GRADES = [
-  "10Г2Б",
-  "10Г2Б-ХЛ",
+const STEEL_GRADES = ["", "10Г2Б", "10Г2Б-ХЛ", "09Г2С", "17Г1С", "17Г1С-У"];
+
+const STRENGTH_CLASSES = [
+  "",
+  "К42",
+  "К48",
   "К52",
   "К55",
   "К56",
-  "09Г2С",
-];
+  "К60",
+] as const;
 
 const STATUS_CONFIG: Record<
   TubeStatus,
@@ -65,20 +67,25 @@ function calcWeightKg(
   wallMm: number,
   lengthMm: number,
 ): number {
-  return (
-    0.02466 * wallMm * (diameterMm - wallMm) * (lengthMm / 1000)
-  );
+  return 0.02466 * wallMm * (diameterMm - wallMm) * (lengthMm / 1000);
 }
 
 function formatSize(diameter: number, wall: number) {
   return `${diameter}×${wall}`;
 }
 
+function dash(value: string | null | undefined) {
+  return value?.trim() ? value : "—";
+}
+
 const emptyForm = {
-  warehouse_number: "",
   diameter_mm: "",
   wall_thickness_mm: "",
-  steel_grade: STEEL_GRADES[0],
+  steel_grade: "",
+  strength_class: "",
+  ntd: "",
+  batch_number: "",
+  manufacturer_tube_number: "",
   melt_number: "",
   certificate_number: "",
   certificate_date: "",
@@ -86,10 +93,6 @@ const emptyForm = {
   supplier: "",
   invoice_number: "",
   note: "",
-  ntd: "",
-  batch_number: "",
-  manufacturer_tube_number: "",
-  strength_class: "",
 };
 
 const supabase = createClient();
@@ -111,7 +114,7 @@ export default function SkladPage() {
     const { data, error: fetchError } = await supabase
       .from("tubes")
       .select(
-        "id, warehouse_number, diameter_mm, wall_thickness_mm, steel_grade, melt_number, certificate_number, original_length_mm, current_length_mm, weight_kg, status, zone, ntd, batch_number, manufacturer_tube_number, strength_class",
+        "id, warehouse_number, diameter_mm, wall_thickness_mm, steel_grade, melt_number, certificate_number, original_length_mm, current_length_mm, weight_kg, status, ntd, batch_number, manufacturer_tube_number, strength_class",
       )
       .order("warehouse_number");
 
@@ -139,33 +142,30 @@ export default function SkladPage() {
     const wall = Number(form.wall_thickness_mm);
     const length = Number(form.length_mm);
 
-    let warehouseNumber = form.warehouse_number.trim();
-
-    if (!warehouseNumber) {
-      const { data, error: rpcError } = await supabase.rpc(
-        "next_warehouse_number",
-      );
-      if (rpcError || !data) {
-        setFormError("Не удалось получить складской номер");
-        setSubmitting(false);
-        return;
-      }
-      warehouseNumber = data as string;
-    }
-
     if (!diameter || !wall || !length) {
       setFormError("Укажите диаметр, толщину стенки и длину");
       setSubmitting(false);
       return;
     }
 
+    const { count, error: countError } = await supabase
+      .from("tubes")
+      .select("*", { count: "exact", head: true });
+
+    if (countError) {
+      setFormError("Не удалось получить складской номер");
+      setSubmitting(false);
+      return;
+    }
+
+    const warehouseNumber = `ТР-${String((count ?? 0) + 1).padStart(4, "0")}`;
     const weight = calcWeightKg(diameter, wall, length);
 
     const { error: insertError } = await supabase.from("tubes").insert({
       warehouse_number: warehouseNumber,
       diameter_mm: diameter,
       wall_thickness_mm: wall,
-      steel_grade: form.steel_grade,
+      steel_grade: form.steel_grade.trim() || null,
       melt_number: form.melt_number.trim() || null,
       certificate_number: form.certificate_number.trim() || null,
       certificate_date: form.certificate_date || null,
@@ -191,7 +191,7 @@ export default function SkladPage() {
     }
 
     setForm(emptyForm);
-    setFormSuccess("Труба добавлена на склад");
+    setFormSuccess(`Труба ${warehouseNumber} добавлена на склад`);
     await loadTubes();
     setTab("ostatki");
   }
@@ -288,6 +288,12 @@ export default function SkladPage() {
                           Диаметр×стенка
                         </th>
                         <th className="px-4 py-3 font-medium">Марка стали</th>
+                        <th className="px-4 py-3 font-medium">
+                          Класс прочности
+                        </th>
+                        <th className="px-4 py-3 font-medium">
+                          № трубы (завод)
+                        </th>
                         <th className="px-4 py-3 font-medium">Плавка</th>
                         <th className="px-4 py-3 font-medium">Сертификат</th>
                         <th className="px-4 py-3 font-medium">
@@ -298,7 +304,6 @@ export default function SkladPage() {
                         </th>
                         <th className="px-4 py-3 font-medium">Вес кг</th>
                         <th className="px-4 py-3 font-medium">Статус</th>
-                        <th className="px-4 py-3 font-medium">Зона</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -321,12 +326,20 @@ export default function SkladPage() {
                                 tube.wall_thickness_mm,
                               )}
                             </td>
-                            <td className="px-4 py-3">{tube.steel_grade}</td>
                             <td className="px-4 py-3">
-                              {tube.melt_number ?? "—"}
+                              {dash(tube.steel_grade)}
                             </td>
                             <td className="px-4 py-3">
-                              {tube.certificate_number ?? "—"}
+                              {dash(tube.strength_class)}
+                            </td>
+                            <td className="px-4 py-3">
+                              {dash(tube.manufacturer_tube_number)}
+                            </td>
+                            <td className="px-4 py-3">
+                              {dash(tube.melt_number)}
+                            </td>
+                            <td className="px-4 py-3">
+                              {dash(tube.certificate_number)}
                             </td>
                             <td className="px-4 py-3">
                               {tube.original_length_mm}
@@ -346,9 +359,6 @@ export default function SkladPage() {
                                 {status.label}
                               </span>
                             </td>
-                            <td className="px-4 py-3">
-                              {tube.zone ?? "—"}
-                            </td>
                           </tr>
                         );
                       })}
@@ -366,23 +376,10 @@ export default function SkladPage() {
             >
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div>
-                  <label className={labelClass}>Складской номер</label>
-                  <input
-                    type="text"
-                    className={`${inputClass} text-zinc-500`}
-                    value={form.warehouse_number}
-                    placeholder="ТР-0001"
-                    readOnly
-                  />
-                  <p className="mt-1 text-xs text-zinc-500">
-                    Назначается автоматически при сохранении
-                  </p>
-                </div>
-
-                <div>
                   <label className={labelClass}>Диаметр трубы, мм</label>
                   <input
                     type="number"
+                    required
                     min="0"
                     step="0.1"
                     className={inputClass}
@@ -397,12 +394,28 @@ export default function SkladPage() {
                   <label className={labelClass}>Толщина стенки, мм</label>
                   <input
                     type="number"
+                    required
                     min="0"
                     step="0.1"
                     className={inputClass}
                     value={form.wall_thickness_mm}
                     onChange={(e) =>
                       setForm({ ...form, wall_thickness_mm: e.target.value })
+                    }
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Длина трубы, мм</label>
+                  <input
+                    type="number"
+                    required
+                    min="0"
+                    step="1"
+                    className={inputClass}
+                    value={form.length_mm}
+                    onChange={(e) =>
+                      setForm({ ...form, length_mm: e.target.value })
                     }
                   />
                 </div>
@@ -417,15 +430,32 @@ export default function SkladPage() {
                     }
                   >
                     {STEEL_GRADES.map((grade) => (
-                      <option key={grade} value={grade}>
-                        {grade}
+                      <option key={grade || "empty"} value={grade}>
+                        {grade || "—"}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className={labelClass}>НТД</label>
+                  <label className={labelClass}>Класс прочности</label>
+                  <select
+                    className={inputClass}
+                    value={form.strength_class}
+                    onChange={(e) =>
+                      setForm({ ...form, strength_class: e.target.value })
+                    }
+                  >
+                    {STRENGTH_CLASSES.map((cls) => (
+                      <option key={cls || "empty"} value={cls}>
+                        {cls || "—"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className={labelClass}>НТД на трубу</label>
                   <input
                     type="text"
                     className={inputClass}
@@ -433,30 +463,7 @@ export default function SkladPage() {
                     onChange={(e) =>
                       setForm({ ...form, ntd: e.target.value })
                     }
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass}>Класс прочности</label>
-                  <input
-                    type="text"
-                    className={inputClass}
-                    value={form.strength_class}
-                    onChange={(e) =>
-                      setForm({ ...form, strength_class: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass}>Номер плавки</label>
-                  <input
-                    type="text"
-                    className={inputClass}
-                    value={form.melt_number}
-                    onChange={(e) =>
-                      setForm({ ...form, melt_number: e.target.value })
-                    }
+                    placeholder="ТУ 1469-008-..."
                   />
                 </div>
 
@@ -473,7 +480,9 @@ export default function SkladPage() {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Заводской номер трубы</label>
+                  <label className={labelClass}>
+                    Номер трубы завода-изготовителя
+                  </label>
                   <input
                     type="text"
                     className={inputClass}
@@ -483,6 +492,19 @@ export default function SkladPage() {
                         ...form,
                         manufacturer_tube_number: e.target.value,
                       })
+                    }
+                    placeholder="из сертификата"
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass}>Номер плавки</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={form.melt_number}
+                    onChange={(e) =>
+                      setForm({ ...form, melt_number: e.target.value })
                     }
                   />
                 </div>
@@ -507,20 +529,6 @@ export default function SkladPage() {
                     value={form.certificate_date}
                     onChange={(e) =>
                       setForm({ ...form, certificate_date: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass}>Длина трубы, мм</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    className={inputClass}
-                    value={form.length_mm}
-                    onChange={(e) =>
-                      setForm({ ...form, length_mm: e.target.value })
                     }
                   />
                 </div>
