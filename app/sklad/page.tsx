@@ -14,6 +14,7 @@ type Tube = {
   steel_grade: string | null;
   melt_number: string | null;
   certificate_number: string | null;
+  certificate_date: string | null;
   original_length_mm: number;
   current_length_mm: number;
   weight_kg: number | null;
@@ -26,6 +27,7 @@ type Tube = {
   manufacturer_name: string | null;
   supplier: string | null;
   invoice_number: string | null;
+  note: string | null;
 };
 
 type Manufacturer = {
@@ -139,6 +141,11 @@ export default function SkladPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [minLengthFilter, setMinLengthFilter] = useState("");
+  const [editingTube, setEditingTube] = useState<Tube | null>(null);
+  const [editForm, setEditForm] = useState<any>(null);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const loadNextWarehouseNumber = useCallback(async () => {
     setNextNumberLoading(true);
@@ -164,10 +171,10 @@ export default function SkladPage() {
       .from("tubes")
       .select(`
         id, warehouse_number, diameter_mm, wall_thickness_mm,
-        steel_grade, melt_number, certificate_number,
+        steel_grade, melt_number, certificate_number, certificate_date,
         original_length_mm, current_length_mm, weight_kg,
         status, ntd, batch_number, manufacturer_tube_number,
-        strength_class, manufacturer_id, supplier, invoice_number,
+        strength_class, manufacturer_id, supplier, invoice_number, note,
         manufacturers(name)
       `)
       .order("warehouse_number");
@@ -285,6 +292,85 @@ export default function SkladPage() {
       ntd_id: ntdId,
       ntd: selected ? selected.document_number : "",
     });
+  }
+
+  function openEdit(tube: Tube) {
+    setEditingTube(tube);
+    setEditError(null);
+    setEditForm({
+      diameter_mm: String(tube.diameter_mm),
+      wall_thickness_mm: String(tube.wall_thickness_mm),
+      steel_grade: tube.steel_grade ?? "",
+      strength_class: tube.strength_class ?? "",
+      manufacturer_id: tube.manufacturer_id ?? "",
+      ntd: tube.ntd ?? "",
+      ntd_id: "",
+      batch_number: tube.batch_number ?? "",
+      manufacturer_tube_number: tube.manufacturer_tube_number ?? "",
+      melt_number: tube.melt_number ?? "",
+      certificate_number: tube.certificate_number ?? "",
+      certificate_date: tube.certificate_date ?? "",
+      original_length_mm: String(tube.original_length_mm),
+      current_length_mm: String(tube.current_length_mm),
+      supplier: tube.supplier ?? "",
+      invoice_number: tube.invoice_number ?? "",
+      note: tube.note ?? "",
+      status: tube.status,
+    });
+  }
+
+  async function handleEditSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingTube) return;
+    setEditSubmitting(true);
+    setEditError(null);
+
+    const { error } = await supabase
+      .from("tubes")
+      .update({
+        diameter_mm: Number(editForm.diameter_mm),
+        wall_thickness_mm: Number(editForm.wall_thickness_mm),
+        steel_grade: editForm.steel_grade || null,
+        strength_class: editForm.strength_class || null,
+        manufacturer_id: editForm.manufacturer_id || null,
+        ntd: editForm.ntd || null,
+        batch_number: editForm.batch_number || null,
+        manufacturer_tube_number: editForm.manufacturer_tube_number || null,
+        melt_number: editForm.melt_number || null,
+        certificate_number: editForm.certificate_number || null,
+        certificate_date: editForm.certificate_date || null,
+        original_length_mm: Number(editForm.original_length_mm),
+        current_length_mm: Number(editForm.current_length_mm),
+        supplier: editForm.supplier || null,
+        invoice_number: editForm.invoice_number || null,
+        note: editForm.note || null,
+        status: editForm.status,
+        weight_kg: calcWeightKg(
+          Number(editForm.diameter_mm),
+          Number(editForm.wall_thickness_mm),
+          Number(editForm.original_length_mm),
+        ),
+      })
+      .eq("id", editingTube.id);
+
+    setEditSubmitting(false);
+
+    if (error) {
+      setEditError(error.message);
+      return;
+    }
+
+    setEditingTube(null);
+    setEditForm(null);
+    await loadTubes();
+  }
+
+  async function handleDelete(id: string) {
+    const { error } = await supabase.from("tubes").delete().eq("id", id);
+    if (!error) {
+      setDeleteConfirmId(null);
+      await loadTubes();
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -523,6 +609,7 @@ export default function SkladPage() {
                         </th>
                         <th className="px-4 py-3 font-medium">Вес кг</th>
                         <th className="px-4 py-3 font-medium">Статус</th>
+                        <th className="px-4 py-3 font-medium">Действия</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -583,6 +670,43 @@ export default function SkladPage() {
                               >
                                 {status.label}
                               </span>
+                            </td>
+                            <td className="px-4 py-3">
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEdit(tube)}
+                                  className="rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-600"
+                                >
+                                  Изменить
+                                </button>
+                                {deleteConfirmId === tube.id ? (
+                                  <div className="flex gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDelete(tube.id)}
+                                      className="rounded bg-red-600 px-2 py-1 text-xs text-white hover:bg-red-500"
+                                    >
+                                      Удалить
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setDeleteConfirmId(null)}
+                                      className="rounded bg-zinc-700 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-600"
+                                    >
+                                      Отмена
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeleteConfirmId(tube.id)}
+                                    className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:bg-red-900 hover:text-red-300"
+                                  >
+                                    Удалить
+                                  </button>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -694,6 +818,23 @@ export default function SkladPage() {
                 </div>
 
                 <div>
+                  <label className={labelClass}>Производитель</label>
+                  <select
+                    className={inputClass}
+                    value={form.manufacturer_id}
+                    onChange={(e) => handleManufacturerChange(e.target.value)}
+                  >
+                    <option value="">— не указан —</option>
+                    {manufacturers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                        {m.city ? ` (${m.city})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
                   <label className={labelClass}>НТД на трубу</label>
                   <select
                     className={inputClass}
@@ -777,23 +918,6 @@ export default function SkladPage() {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Производитель</label>
-                  <select
-                    className={inputClass}
-                    value={form.manufacturer_id}
-                    onChange={(e) => handleManufacturerChange(e.target.value)}
-                  >
-                    <option value="">— не указан —</option>
-                    {manufacturers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                        {m.city ? ` (${m.city})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
                   <label className={labelClass}>Номер накладной</label>
                   <input
                     type="text"
@@ -836,6 +960,270 @@ export default function SkladPage() {
           )}
         </div>
       </main>
+
+      {editingTube && editForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-zinc-700 bg-zinc-900 p-6">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-white">
+                Редактирование — {editingTube.warehouse_number}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingTube(null)}
+                className="text-xl text-zinc-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleEditSubmit}>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div>
+                  <label className={labelClass}>Диаметр, мм</label>
+                  <input
+                    type="number"
+                    className={inputClass}
+                    value={editForm.diameter_mm}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, diameter_mm: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Стенка, мм</label>
+                  <input
+                    type="number"
+                    className={inputClass}
+                    value={editForm.wall_thickness_mm}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        wall_thickness_mm: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Исходная длина, мм</label>
+                  <input
+                    type="number"
+                    className={inputClass}
+                    value={editForm.original_length_mm}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        original_length_mm: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Текущая длина, мм</label>
+                  <input
+                    type="number"
+                    className={inputClass}
+                    value={editForm.current_length_mm}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        current_length_mm: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Марка стали</label>
+                  <select
+                    className={inputClass}
+                    value={editForm.steel_grade}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, steel_grade: e.target.value })
+                    }
+                  >
+                    {STEEL_GRADES.map((g) => (
+                      <option key={g || "e"} value={g}>
+                        {g || "—"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Класс прочности</label>
+                  <select
+                    className={inputClass}
+                    value={editForm.strength_class}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        strength_class: e.target.value,
+                      })
+                    }
+                  >
+                    {STRENGTH_CLASSES.map((c) => (
+                      <option key={c || "e"} value={c}>
+                        {c || "—"}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Статус</label>
+                  <select
+                    className={inputClass}
+                    value={editForm.status}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, status: e.target.value })
+                    }
+                  >
+                    {(Object.keys(STATUS_CONFIG) as TubeStatus[]).map((s) => (
+                      <option key={s} value={s}>
+                        {STATUS_CONFIG[s].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>Производитель</label>
+                  <select
+                    className={inputClass}
+                    value={editForm.manufacturer_id}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        manufacturer_id: e.target.value,
+                      })
+                    }
+                  >
+                    <option value="">— не указан —</option>
+                    {manufacturers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelClass}>НТД</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.ntd}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, ntd: e.target.value })
+                    }
+                    placeholder="ТУ или ГОСТ"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Номер плавки</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.melt_number}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, melt_number: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Номер сертификата</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.certificate_number}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        certificate_number: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>№ трубы завода</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.manufacturer_tube_number}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        manufacturer_tube_number: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Партия</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.batch_number}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, batch_number: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Поставщик</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.supplier}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, supplier: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Накладная</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.invoice_number}
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        invoice_number: e.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <label className={labelClass}>Примечание</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    value={editForm.note}
+                    onChange={(e) =>
+                      setEditForm({ ...editForm, note: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+              {editError && (
+                <p className="mt-3 text-sm text-red-400">{editError}</p>
+              )}
+              <div className="mt-5 flex gap-3">
+                <button
+                  type="submit"
+                  disabled={editSubmitting}
+                  className="rounded-lg bg-[#1D9E75] px-5 py-2 text-sm font-medium text-white hover:bg-[#1a8a66] disabled:opacity-50"
+                >
+                  {editSubmitting ? "Сохранение..." : "Сохранить"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingTube(null)}
+                  className="rounded-lg bg-zinc-700 px-5 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-600"
+                >
+                  Отмена
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
