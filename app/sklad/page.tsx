@@ -694,23 +694,6 @@ export default function SkladPage() {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Производитель</label>
-                  <select
-                    className={inputClass}
-                    value={form.manufacturer_id}
-                    onChange={(e) => handleManufacturerChange(e.target.value)}
-                  >
-                    <option value="">— не указан —</option>
-                    {manufacturers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                        {m.city ? ` (${m.city})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
                   <label className={labelClass}>НТД на трубу</label>
                   <select
                     className={inputClass}
@@ -720,7 +703,8 @@ export default function SkladPage() {
                     <option value="">— не указан —</option>
                     {filteredNtd.map((n) => (
                       <option key={n.id} value={n.id}>
-                        {n.document_number} — {n.description}
+                        {n.document_number}
+                        {n.description ? ` — ${n.description}` : ""}
                       </option>
                     ))}
                   </select>
@@ -793,15 +777,20 @@ export default function SkladPage() {
                 </div>
 
                 <div>
-                  <label className={labelClass}>Поставщик</label>
-                  <input
-                    type="text"
+                  <label className={labelClass}>Производитель</label>
+                  <select
                     className={inputClass}
-                    value={form.supplier}
-                    onChange={(e) =>
-                      setForm({ ...form, supplier: e.target.value })
-                    }
-                  />
+                    value={form.manufacturer_id}
+                    onChange={(e) => handleManufacturerChange(e.target.value)}
+                  >
+                    <option value="">— не указан —</option>
+                    {manufacturers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                        {m.city ? ` (${m.city})` : ""}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
