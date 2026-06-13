@@ -24,6 +24,8 @@ type Tube = {
   strength_class: string | null;
   manufacturer_id: string | null;
   manufacturer_name: string | null;
+  supplier: string | null;
+  invoice_number: string | null;
 };
 
 type Manufacturer = {
@@ -136,21 +138,7 @@ export default function SkladPage() {
   const [filteredNtd, setFilteredNtd] = useState<NtdDocument[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [diameterFilter, setDiameterFilter] = useState("");
-  const [wallFilter, setWallFilter] = useState("");
-  const [manufacturerFilter, setManufacturerFilter] = useState("");
   const [minLengthFilter, setMinLengthFilter] = useState("");
-
-  const uniqueDiameters = useMemo(
-    () =>
-      [...new Set(tubes.map((t) => t.diameter_mm))].sort((a, b) => a - b),
-    [tubes],
-  );
-  const uniqueWalls = useMemo(
-    () =>
-      [...new Set(tubes.map((t) => t.wall_thickness_mm))].sort((a, b) => a - b),
-    [tubes],
-  );
 
   const loadNextWarehouseNumber = useCallback(async () => {
     setNextNumberLoading(true);
@@ -179,7 +167,7 @@ export default function SkladPage() {
         steel_grade, melt_number, certificate_number,
         original_length_mm, current_length_mm, weight_kg,
         status, ntd, batch_number, manufacturer_tube_number,
-        strength_class, manufacturer_id,
+        strength_class, manufacturer_id, supplier, invoice_number,
         manufacturers(name)
       `)
       .order("warehouse_number");
@@ -233,18 +221,6 @@ export default function SkladPage() {
         return false;
       }
 
-      if (diameterFilter && tube.diameter_mm !== Number(diameterFilter)) {
-        return false;
-      }
-
-      if (wallFilter && tube.wall_thickness_mm !== Number(wallFilter)) {
-        return false;
-      }
-
-      if (manufacturerFilter && tube.manufacturer_id !== manufacturerFilter) {
-        return false;
-      }
-
       if (
         minLengthFilter &&
         tube.current_length_mm < Number(minLengthFilter)
@@ -256,24 +232,23 @@ export default function SkladPage() {
         return true;
       }
 
-      return (
-        tube.warehouse_number.toLowerCase().includes(q) ||
-        (tube.manufacturer_tube_number?.toLowerCase().includes(q) ?? false) ||
-        (tube.melt_number?.toLowerCase().includes(q) ?? false) ||
-        (tube.certificate_number?.toLowerCase().includes(q) ?? false) ||
-        (tube.batch_number?.toLowerCase().includes(q) ?? false) ||
-        (tube.ntd?.toLowerCase().includes(q) ?? false)
-      );
+      return [
+        tube.warehouse_number,
+        tube.diameter_mm,
+        tube.wall_thickness_mm,
+        tube.steel_grade,
+        tube.strength_class,
+        tube.manufacturer_name,
+        tube.ntd,
+        tube.manufacturer_tube_number,
+        tube.melt_number,
+        tube.certificate_number,
+        tube.batch_number,
+        tube.supplier,
+        tube.invoice_number,
+      ].some((value) => value?.toString().toLowerCase().includes(q));
     });
-  }, [
-    tubes,
-    search,
-    statusFilter,
-    diameterFilter,
-    wallFilter,
-    manufacturerFilter,
-    minLengthFilter,
-  ]);
+  }, [tubes, search, statusFilter, minLengthFilter]);
 
   useEffect(() => {
     loadTubes();
@@ -459,109 +434,59 @@ export default function SkladPage() {
 
               {!loading && !error && tubes.length > 0 && (
                 <>
-                  <div className="flex flex-col gap-3 border-b border-zinc-800 p-4">
-                    <div>
-                      <label className={labelClass}>Поиск</label>
+                  <div className="flex flex-wrap items-end gap-3 border-b border-zinc-800 p-4">
+                    <div className="min-w-64 flex-1">
+                      <label className={labelClass}>
+                        Поиск по всем параметрам
+                      </label>
                       <input
                         type="text"
                         className={inputClass}
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Складской №, заводской №, плавка, сертификат, партия, НТД..."
+                        placeholder="530, К55, ВМЗ, плавка, сертификат, НТД..."
                       />
                     </div>
-                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-                      <div className="sm:w-36">
-                        <label className={labelClass}>Диаметр, мм</label>
-                        <select
-                          className={inputClass}
-                          value={diameterFilter}
-                          onChange={(e) => setDiameterFilter(e.target.value)}
-                        >
-                          <option value="">Все</option>
-                          {uniqueDiameters.map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:w-36">
-                        <label className={labelClass}>Стенка, мм</label>
-                        <select
-                          className={inputClass}
-                          value={wallFilter}
-                          onChange={(e) => setWallFilter(e.target.value)}
-                        >
-                          <option value="">Все</option>
-                          {uniqueWalls.map((w) => (
-                            <option key={w} value={w}>
-                              {w}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:w-48">
-                        <label className={labelClass}>Производитель</label>
-                        <select
-                          className={inputClass}
-                          value={manufacturerFilter}
-                          onChange={(e) =>
-                            setManufacturerFilter(e.target.value)
-                          }
-                        >
-                          <option value="">Все</option>
-                          {manufacturers.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="sm:w-36">
-                        <label className={labelClass}>Длина от, мм</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          className={inputClass}
-                          value={minLengthFilter}
-                          onChange={(e) => setMinLengthFilter(e.target.value)}
-                          placeholder="мин."
-                        />
-                      </div>
-                      <div className="sm:w-48">
-                        <label className={labelClass}>Статус</label>
-                        <select
-                          className={inputClass}
-                          value={statusFilter}
-                          onChange={(e) => setStatusFilter(e.target.value)}
-                        >
-                          <option value="">Все статусы</option>
-                          {(Object.keys(STATUS_CONFIG) as TubeStatus[]).map(
-                            (status) => (
-                              <option key={status} value={status}>
-                                {STATUS_CONFIG[status].label}
-                              </option>
-                            ),
-                          )}
-                        </select>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSearch("");
-                          setStatusFilter("");
-                          setDiameterFilter("");
-                          setWallFilter("");
-                          setManufacturerFilter("");
-                          setMinLengthFilter("");
-                        }}
-                        className="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-400 transition-colors hover:border-zinc-600 hover:text-white"
-                      >
-                        Сбросить
-                      </button>
+                    <div className="w-[140px]">
+                      <label className={labelClass}>Длина от, мм</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="1"
+                        className={inputClass}
+                        value={minLengthFilter}
+                        onChange={(e) => setMinLengthFilter(e.target.value)}
+                        placeholder="напр. 5000"
+                      />
                     </div>
+                    <div className="w-[180px]">
+                      <label className={labelClass}>Статус</label>
+                      <select
+                        className={inputClass}
+                        value={statusFilter}
+                        onChange={(e) => setStatusFilter(e.target.value)}
+                      >
+                        <option value="">Все статусы</option>
+                        {(Object.keys(STATUS_CONFIG) as TubeStatus[]).map(
+                          (status) => (
+                            <option key={status} value={status}>
+                              {STATUS_CONFIG[status].label}
+                            </option>
+                          ),
+                        )}
+                      </select>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearch("");
+                        setMinLengthFilter("");
+                        setStatusFilter("");
+                      }}
+                      className="rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-400 transition-colors hover:border-zinc-600 hover:text-white"
+                    >
+                      Сбросить
+                    </button>
                   </div>
 
                   {filteredTubes.length === 0 && (
