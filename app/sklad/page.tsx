@@ -443,7 +443,7 @@ export default function SkladPage() {
   return (
     <div className="flex min-h-screen flex-col bg-[#0f1117] text-zinc-200">
       <header className="border-b border-zinc-800 px-6 py-6 sm:px-10">
-        <div className="mx-auto max-w-7xl">
+        <div className="w-full">
           <Link
             href="/"
             className="mb-3 inline-flex items-center gap-1 text-sm text-zinc-500 transition-colors hover:text-[#1D9E75]"
@@ -467,8 +467,8 @@ export default function SkladPage() {
         </div>
       </header>
 
-      <main className="flex-1 px-6 py-6 sm:px-10">
-        <div className="mx-auto max-w-7xl">
+      <main className="flex-1 px-3 py-4">
+        <div className="w-full">
           <div className="mb-6 flex gap-2">
             <button
               type="button"
@@ -582,34 +582,34 @@ export default function SkladPage() {
                   )}
 
                   {filteredTubes.length > 0 && (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                <div>
+                  <table className="w-full table-fixed text-left text-xs">
                     <thead>
                       <tr className="border-b border-zinc-800 text-zinc-400">
-                        <th className="px-4 py-3 font-medium">Складской №</th>
-                        <th className="px-4 py-3 font-medium">
+                        <th className="px-2 py-2 font-medium" style={{ width: "80px" }}>Складской №</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "90px" }}>
                           Диаметр×стенка
                         </th>
-                        <th className="px-4 py-3 font-medium">Марка стали</th>
-                        <th className="px-4 py-3 font-medium">
+                        <th className="px-2 py-2 font-medium" style={{ width: "80px" }}>Марка стали</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "80px" }}>
                           Класс прочности
                         </th>
-                        <th className="px-4 py-3 font-medium">Производитель</th>
-                        <th className="px-4 py-3 font-medium">НТД</th>
-                        <th className="px-4 py-3 font-medium">
+                        <th className="px-2 py-2 font-medium" style={{ width: "160px" }}>Производитель</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "140px" }}>НТД</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "90px" }}>
                           № трубы (завод)
                         </th>
-                        <th className="px-4 py-3 font-medium">Плавка</th>
-                        <th className="px-4 py-3 font-medium">Сертификат</th>
-                        <th className="px-4 py-3 font-medium">
+                        <th className="px-2 py-2 font-medium" style={{ width: "80px" }}>Плавка</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "90px" }}>Сертификат</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "90px" }}>
                           Исходная длина мм
                         </th>
-                        <th className="px-4 py-3 font-medium">
+                        <th className="px-2 py-2 font-medium" style={{ width: "90px" }}>
                           Текущая длина мм
                         </th>
-                        <th className="px-4 py-3 font-medium">Вес кг</th>
-                        <th className="px-4 py-3 font-medium">Статус</th>
-                        <th className="px-4 py-3 font-medium">Действия</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "75px" }}>Вес кг</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "110px" }}>Статус</th>
+                        <th className="px-2 py-2 font-medium" style={{ width: "140px" }}>Действия</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -623,55 +623,59 @@ export default function SkladPage() {
                             key={tube.id}
                             className="border-b border-zinc-800/60 hover:bg-zinc-800/30"
                           >
-                            <td className="px-4 py-3 font-medium text-white">
+                            <td className="px-2 py-2 font-medium text-white">
                               {tube.warehouse_number}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {formatSize(
                                 tube.diameter_mm,
                                 tube.wall_thickness_mm,
                               )}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {dash(tube.steel_grade)}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {dash(tube.strength_class)}
                             </td>
-                            <td className="px-4 py-3">
-                              {tube.manufacturer_name ?? "—"}
+                            <td className="px-2 py-2">
+                              <div className="truncate" title={tube.manufacturer_name ?? "—"}>
+                                {tube.manufacturer_name ?? "—"}
+                              </div>
                             </td>
-                            <td className="px-4 py-3">
-                              {tube.ntd ?? "—"}
+                            <td className="px-2 py-2">
+                              <div className="truncate" title={tube.ntd ?? "—"}>
+                                {tube.ntd ?? "—"}
+                              </div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {dash(tube.manufacturer_tube_number)}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {dash(tube.melt_number)}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {dash(tube.certificate_number)}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {tube.original_length_mm}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {tube.current_length_mm}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               {tube.weight_kg != null
                                 ? tube.weight_kg.toFixed(2)
                                 : "—"}
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               <span
                                 className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-medium ${status.className}`}
                               >
                                 {status.label}
                               </span>
                             </td>
-                            <td className="px-4 py-3">
+                            <td className="px-2 py-2">
                               <div className="flex gap-2">
                                 <button
                                   type="button"
